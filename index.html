@@ -249,6 +249,67 @@
         #camWrap { width: 118px; bottom: auto; top: 14px; }
         #cam { height: 88px; }
       }
+
+      /* ---------- portrait layout (phones / portrait tablets): blessing gets its own
+         band at the top, the tree sits larger and lower, controls shrink to two
+         compact pill rows at the bottom. Landscape keeps the layout above. ---------- */
+      @media (orientation: portrait) and (max-width: 900px) {
+        /* top row: code panel collapses to a small name chip on the left */
+        #codePanel { top: calc(8px + env(safe-area-inset-top)); left: 8px; width: auto; max-width: 38vw; }
+        #codeHead { padding: 6px 10px; border-bottom: none; }
+        #codeHead .cdot { width: 8px; height: 8px; }
+        #codeHead .fname { font-size: 11px; margin-left: 2px; }
+        #codeBody { display: none; }
+        /* status pill on the right of the same top row */
+        #hud {
+          top: calc(8px + env(safe-area-inset-top)); bottom: auto; left: auto; right: 8px;
+          transform: none; padding: 5px 10px; gap: 9px; max-width: 60vw;
+        }
+        #hud .row { font-size: 10.5px; gap: 5px; }
+        #hud .dot { width: 7px; height: 7px; }
+        #gestureLabel { display: none; }
+
+        /* blessing: full-width band under the top row, over the empty sky only.
+           A soft dark gradient keeps the script readable without a hard card. */
+        #wish {
+          top: calc(46px + env(safe-area-inset-top)); right: 50%;
+          transform: translateX(50%) translateY(8px);
+          width: min(94vw, 430px); max-width: 94vw; text-align: center;
+          padding: 8px 12px 12px; border-radius: 18px;
+          background: linear-gradient(180deg, rgba(5,2,10,.60), rgba(5,2,10,.34) 68%, rgba(5,2,10,0));
+        }
+        #wish.show { transform: translateX(50%) translateY(0); }
+        #wish .script { font-size: clamp(25px, 3.4vh, 32px); line-height: 1.08; }
+        #wish .to { margin: 4px 0 6px; font-size: 11px; letter-spacing: .22em; }
+        #wish .wl { font-size: clamp(13.5px, 1.85vh, 15.5px); line-height: 1.38; margin: 1px 0; }
+
+        #btnSkip { top: calc(50px + env(safe-area-inset-top)); bottom: auto; }
+
+        /* controls: two compact pill rows pinned to the bottom, clear of the tree.
+           The hide-UI button is dropped here: the floating dot already toggles the UI. */
+        #controls {
+          display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px;
+          width: min(96vw, 430px); padding: 8px; border-radius: 16px;
+          bottom: calc(10px + env(safe-area-inset-bottom));
+        }
+        #controls button {
+          min-height: 34px; height: 34px; padding: 0 4px; gap: 4px;
+          font-size: 11.5px; border-radius: 999px; white-space: nowrap;
+        }
+        #controls button svg { width: 13px; height: 13px; }
+        #controls #btnCam { grid-column: 1 / 3; }
+        #controls #btnHideUI { display: none; }
+
+        /* camera preview tucks under the status pill, over the sky */
+        #camWrap { top: calc(46px + env(safe-area-inset-top)); bottom: auto; right: 8px; width: 102px; }
+        #cam { height: 76px; }
+        #camTag { font-size: 10.5px; padding: 3px 4px; }
+
+        #uiRestore { right: 10px; bottom: calc(106px + env(safe-area-inset-bottom)); }
+        body.ui-hidden #uiRestore { bottom: calc(10px + env(safe-area-inset-bottom)); }
+
+        #toast { top: 46%; font-size: 13.5px; max-width: 92vw; white-space: normal; text-align: center; }
+      }
     </style>
   </head>
   <body>
@@ -1624,11 +1685,19 @@
       }
 
       /* ---------- resize ---------- */
+      var layoutPortrait = null;
       function resize() {
         var w = window.innerWidth, h = window.innerHeight;
         renderer.setSize(w, h);
         camera.aspect = w / h;
-        if (camera.aspect < 0.8) { camRadiusGoal = Math.max(camRadiusGoal, 17.5); viewY = 4.2; cardOrbitScale = 0.76; }
+        var portrait = h > w;
+        if (portrait !== layoutPortrait) {
+          /* only reframe on an orientation flip, so pinch / wheel zoom is never overridden */
+          layoutPortrait = portrait;
+          if (portrait) { camRadiusGoal = 15.2; camHeightGoal = 5.0; }
+          else { camRadiusGoal = 12.6; camHeightGoal = 3.8; }
+        }
+        if (portrait) { viewY = 5.3; cardOrbitScale = 0.72; }
         else { viewY = 3.2; cardOrbitScale = 1; }
         camera.updateProjectionMatrix();
       }
