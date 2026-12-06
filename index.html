@@ -1225,8 +1225,10 @@
         pine(6.2, -10.2, 0.92); pine(7.6, -10.6, 1.38); pine(8.9, -10.0, 1.02); pine(10.3, -10.5, 1.50); pine(11.6, -10.1, 0.78);
       })();
 
-      /* ---------- aurora curtains behind the tree: layered pleated veils, vertical rays,
-         pink / violet / mint gradient, slow flow + breathing, kept dim so the tree leads ---------- */
+      /* ---------- aurora behind the tree: one thin horizontal band hugging the
+         horizon — a bright mint-green lower rim dissolving upward through
+         violet into the deep blue night sky. Low, flat and restrained:
+         no tall curtains, so the tree always leads ---------- */
       var auroraMats = [];
       var auroraGroup = new THREE.Group();
       scene.add(auroraGroup);
@@ -1280,7 +1282,7 @@
           ' float horiz = smoothstep(0.0, 0.17 + rim, vUv.x) * smoothstep(1.0, 0.83 - rim, vUv.x);',
           /* breathing: two slow periods swell and relax the whole veil */
           ' float breathe = 0.80 + 0.20*sin(uTime*0.13 + uPhase*2.3) + 0.08*sin(uTime*0.041 + uPhase*5.0);',
-          /* colour: mint at the lower border, through violet, into pink at the dissolving top */
+          /* colour: mint at the lower border, through violet-blue, dissolving into deep indigo at the top */
           ' vec3 col = mix(uColBot, uColMid, smoothstep(0.04, 0.52, vUv.y));',
           ' col = mix(col, uColTop, smoothstep(0.45, 1.0, vUv.y));',
           ' col *= 0.85 + 0.30*rays;',
@@ -1307,14 +1309,16 @@
           mesh.rotation.z = tilt;
           auroraGroup.add(mesh);
         }
-        /* wide diffuse backdrop wash first, then five distinct curtains front to back,
-           spanning more of the sky above and behind the tree than before */
-        band(54, 10.5, 11.4, -25.0, 0.06, 5.2, 1.6, 0.020, [0x3ecf8e, 0x7a5cff, 0xff6fb3]);
-        band(46, 8.0, 11.0, -22.5, 0.11, 1.3, 1.35, -0.028, [0x4fe3a1, 0x8b5cf6, 0xff7fc0]);
-        band(40, 6.6, 10.4, -20.5, 0.14, 3.1, 1.10, 0.038, [0x6fe3c1, 0x9b6bff, 0xff8fc7]);
-        band(34, 5.4, 9.8, -18.8, 0.16, 0.0, 0.90, -0.045, [0x5fe8b0, 0xa06bff, 0xff9ecd]);
-        band(27, 4.4, 9.2, -17.4, 0.15, 4.4, 0.72, 0.030, [0x7ef0c1, 0xb07fff, 0xffb3d1]);
-        band(20, 3.4, 8.8, -16.4, 0.12, 5.9, 0.55, -0.022, [0x8ff5cd, 0xc09aff, 0xffc2dd]);
+        /* three low, flat layers only, all sitting on the same horizon line
+           (shared bottom rim ≈ y 4.2, crossing just behind the treetop in
+           view, with dark sky between the rim and the ridge line):
+           a wide violet-blue wash that fades up into the night, a mid layer,
+           and one thin bright mint strip at the front for the green edge.
+           Fold is kept near zero so the bands read as a horizontal glow,
+           not as hanging curtains. */
+        band(54, 5.6, 7.0, -22.5, 0.17, 5.2, 0.30, 0.0, [0x35c98a, 0x5a4bd0, 0x23235e]);
+        band(46, 4.2, 6.3, -20.5, 0.20, 1.3, 0.24, 0.0, [0x4fe3a1, 0x6a55e8, 0x2c2c72]);
+        band(40, 2.1, 5.25, -18.5, 0.34, 3.1, 0.16, 0.0, [0x7ef0c1, 0x3ecf8e, 0x4a7fd0]);
       })();
 
       /* ---------- small crescent moon, upper side of the treetop (warm white / pink-gold) ---------- */
