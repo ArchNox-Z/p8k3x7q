@@ -1581,24 +1581,16 @@
       scene.add(cardGroup);
       var cardGeo = new THREE.PlaneGeometry(1.5, 1.875);
       function addCard(texture, caption) {
-        /* FrontSide only: a PlaneGeometry's texture reads correctly only
-           from its front (+Z) face; with DoubleSide the same texture is
-           seen mirrored through the back face, which is exactly how the
-           photos and captions ended up reversed. The card's front is
+        /* DoubleSide: no blank back panel. The card's front (+Z) is
            oriented outward / toward the camera in the animation loop
-           below, and a plain back panel (below) covers the rear view. */
-        var mat = new THREE.MeshBasicMaterial({ map: texture, transparent: true, side: THREE.FrontSide });
+           below, so the front — and the focused / enlarged view, which
+           turns the front to the camera — reads correctly. Seen from
+           behind, the same texture shows through the back face
+           mirrored, like a photo printed on a card you flipped over. */
+        var mat = new THREE.MeshBasicMaterial({ map: texture, transparent: true, side: THREE.DoubleSide });
         var m = new THREE.Mesh(cardGeo, mat);
         var idx = cards.length;
         m.userData = { angle: (idx / 6) * Math.PI * 2 + 0.5, height: rand(1.6, 4.6), radius: rand(3.4, 4.1), caption: caption, focusT: 0 };
-        /* Blank polaroid back: its own FrontSide faces the parent's -Z,
-           so from behind you see a clean white back, never a mirrored
-           photo. From the front it is culled and sits behind the photo. */
-        var back = new THREE.Mesh(cardGeo, new THREE.MeshBasicMaterial({ color: 0xfdf6f9, transparent: true, side: THREE.FrontSide }));
-        back.rotation.y = Math.PI;
-        back.position.z = -0.006;
-        m.add(back);
-        m.userData.back = back;
         cardGroup.add(m); cards.push(m);
         return m;
       }
