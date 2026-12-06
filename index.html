@@ -1577,10 +1577,24 @@
       scene.add(cardGroup);
       var cardGeo = new THREE.PlaneGeometry(1.5, 1.875);
       function addCard(texture, caption) {
-        var mat = new THREE.MeshBasicMaterial({ map: texture, transparent: true, side: THREE.DoubleSide });
+        /* FrontSide only: a PlaneGeometry's texture reads correctly only
+           from its front (+Z) face; with DoubleSide the same texture is
+           seen mirrored through the back face, which is exactly how the
+           photos and captions ended up reversed. The card's front is
+           oriented outward / toward the camera in the animation loop
+           below, and a plain back panel (below) covers the rear view. */
+        var mat = new THREE.MeshBasicMaterial({ map: texture, transparent: true, side: THREE.FrontSide });
         var m = new THREE.Mesh(cardGeo, mat);
         var idx = cards.length;
         m.userData = { angle: (idx / 6) * Math.PI * 2 + 0.5, height: rand(1.6, 4.6), radius: rand(3.4, 4.1), caption: caption, focusT: 0 };
+        /* Blank polaroid back: its own FrontSide faces the parent's -Z,
+           so from behind you see a clean white back, never a mirrored
+           photo. From the front it is culled and sits behind the photo. */
+        var back = new THREE.Mesh(cardGeo, new THREE.MeshBasicMaterial({ color: 0xfdf6f9, transparent: true, side: THREE.FrontSide }));
+        back.rotation.y = Math.PI;
+        back.position.z = -0.006;
+        m.add(back);
+        m.userData.back = back;
         cardGroup.add(m); cards.push(m);
         return m;
       }
@@ -2140,12 +2154,21 @@
             var sc = orbitSc + (focusScale - orbitSc) * fe;
             card.scale.set(sc, sc, sc);
             card.material.opacity = cardIn * (mode === 'photo' && !isFocus && !intro.active ? 0.35 : (0.35 + 0.65 * rf));
+            if (u.back) u.back.material.opacity = card.material.opacity;
+            /* Orientation: Matrix4.lookAt(eye, target) builds a +Z axis
+               pointing from target toward eye. The eye must therefore be
+               the OUTSIDE point (radially outward for the orbit pose, the
+               camera for the focused pose) and the target the card, so
+               the plane's front (+Z, the only side whose texture is not
+               mirrored) faces outward / at the camera. The previous order
+               (eye = card, target = outside/camera) pointed +Z inward,
+               so the camera always saw the back face — mirrored. */
             /* orientation slerps with the same eased focus factor, so a
                card turning to face the camera never snaps mid-flight */
             _ct1.set(Math.cos(ang2) * 20, card.position.y, Math.sin(ang2) * 20);
-            _cm1.lookAt(card.position, _ct1, _cup); _cq1.setFromRotationMatrix(_cm1);
+            _cm1.lookAt(_ct1, card.position, _cup); _cq1.setFromRotationMatrix(_cm1);
             _ct2.set(camera.position.x, card.position.y, camera.position.z);
-            _cm2.lookAt(card.position, _ct2, _cup); _cq2.setFromRotationMatrix(_cm2);
+            _cm2.lookAt(_ct2, card.position, _cup); _cq2.setFromRotationMatrix(_cm2);
             card.quaternion.slerpQuaternions(_cq1, _cq2, fe);
           }
 
