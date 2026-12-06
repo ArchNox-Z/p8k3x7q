@@ -114,7 +114,7 @@
       #wish {
         position: fixed; right: 22px; top: 196px; z-index: 9; width: 318px; max-width: 40vw;
         text-align: left; opacity: 0; transform: translateX(16px); pointer-events: none;
-        transition: opacity 1s ease, transform 1s ease;
+        transition: opacity 1s cubic-bezier(0.22, 1, 0.36, 1), transform 1s cubic-bezier(0.22, 1, 0.36, 1);
       }
       #wish.show { opacity: 1; transform: translateX(0); }
       #wish .script {
@@ -129,7 +129,7 @@
         font-family: "Ma Shan Zheng", "PingFang SC", "Microsoft YaHei", cursive, sans-serif;
         font-size: 21px; line-height: 1.5; color: #fbe9f3; margin: 3px 0;
         opacity: 0; transform: translateY(10px);
-        transition: opacity .9s ease, transform .9s ease;
+        transition: opacity .9s cubic-bezier(0.22, 1, 0.36, 1), transform .9s cubic-bezier(0.22, 1, 0.36, 1);
         text-shadow: 0 2px 14px rgba(0,0,0,.6);
       }
       #wish.show .wl { opacity: 1; transform: translateY(0); }
@@ -152,7 +152,7 @@
         border-radius: 10px; border: 1px solid var(--panel-line);
         background: rgba(34, 12, 26, 0.85); color: var(--ink);
         font: inherit; font-size: 14px; font-weight: 600; cursor: pointer;
-        transition: background .15s, border-color .15s, transform .1s;
+        transition: background .22s cubic-bezier(0.22, 1, 0.36, 1), border-color .22s cubic-bezier(0.22, 1, 0.36, 1), transform .18s cubic-bezier(0.22, 1, 0.36, 1);
         -webkit-tap-highlight-color: transparent; user-select: none;
       }
       button:hover, .filebtn:hover { background: rgba(58, 20, 44, 0.92); }
@@ -185,7 +185,7 @@
       }
 
       /* ---------- hide UI for screenshot ---------- */
-      #controls, #hud, #codePanel, #guide, #camWrap, #btnSkip { transition: opacity .28s ease, visibility .28s ease; }
+      #controls, #hud, #codePanel, #guide, #camWrap, #btnSkip { transition: opacity .32s cubic-bezier(0.22, 1, 0.36, 1), visibility .32s cubic-bezier(0.22, 1, 0.36, 1); }
       body.ui-hidden #controls,
       body.ui-hidden #hud,
       body.ui-hidden #codePanel,
@@ -225,7 +225,7 @@
         z-index: 20; padding: 10px 20px; border-radius: 999px;
         background: rgba(22, 8, 18, 0.9); border: 1px solid var(--panel-line);
         font-size: 15px; font-weight: 600; color: var(--pink-soft);
-        opacity: 0; pointer-events: none; transition: opacity .3s, transform .3s; white-space: nowrap;
+        opacity: 0; pointer-events: none; transition: opacity .34s cubic-bezier(0.22, 1, 0.36, 1), transform .34s cubic-bezier(0.22, 1, 0.36, 1); white-space: nowrap;
       }
       #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
 
@@ -424,9 +424,12 @@
       var reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
       /* ---------- performance tier ----------
-         WeChat's WebView and phones get a low-power tier: capped pixel ratio,
-         no MSAA, fewer particles / snow / fireworks and cheaper per-frame
-         math. Desktop / landscape keeps the full original quality. */
+         WeChat's WebView and phones get a low-power tier, but it only
+         touches resolution: capped pixel ratio, no MSAA, and an adaptive
+         pixel-ratio step-down if frames stay slow. Light-point density
+         is identical on every tier — all morph / wave / snowfall math
+         runs in vertex shaders from elapsed-time uniforms, so the CPU
+         per-frame cost stays flat regardless of point count. */
       var LOW_POWER = isWeChat || window.innerWidth <= 900 || (navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 4);
       var pixelCap = LOW_POWER ? (isWeChat ? 1.25 : 1.5) : 2;
       var curPixelRatio = Math.min(window.devicePixelRatio || 1, pixelCap);
@@ -471,12 +474,24 @@
       function rand(a, b) { return a + Math.random() * (b - a); }
       function clamp01(x) { return x < 0 ? 0 : x > 1 ? 1 : x; }
       function seg(t, a, b) { return clamp01((t - a) / (b - a)); }
-      function easeInOut(x) { return x < 0.5 ? 2 * x * x : 1 - Math.pow(-2 * x + 2, 2) / 2; }
+      function easeInOut(x) { return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2; }
       function easeOut(x) { return 1 - Math.pow(1 - x, 3); }
+      /* One shared frame-rate-independent damping factor for every
+         follow / settle motion in the scene (form morph, camera,
+         photo focus, UI-driven moves): 1 - exp(-lambda*dt) gives the
+         same wall-clock smoothness at 30, 60 or 120Hz, where the old
+         min(1, dt*k) factors sped up or stuttered with the frame rate.
+         All periodic motion (twinkle, snow, aurora, fireworks fades,
+         pulses) is a pure function of elapsed time for the same reason. */
+      function dampF(lambda, dt) { return 1 - Math.exp(-lambda * dt); }
+      function smoother(x) { x = clamp01(x); return x * x * x * (x * (x * 6 - 15) + 10); }
 
       /* ---------- particle keyframes: gift / spiral / disc / tree ---------- */
       var TREE_H = 7.0, TREE_R = 2.75;
-      var N_MAIN = LOW_POWER ? 12500 : 21000, N_ORNA = LOW_POWER ? 650 : 1100, N_LEAF = LOW_POWER ? 3100 : 5200, N = N_MAIN + N_ORNA + N_LEAF;
+      /* Light-point density is never cut, on any tier (WeChat included):
+         the full ~27.3k main particles always ship. Frame rate is won
+         back in the GPU morph shader below, not by removing points. */
+      var N_MAIN = 21000, N_ORNA = 1100, N_LEAF = 5200, N = N_MAIN + N_ORNA + N_LEAF;
       var giftPos = new Float32Array(N * 3);
       var spiralPos = new Float32Array(N * 3);
       var discPos = new Float32Array(N * 3);
@@ -567,24 +582,50 @@
         phases[i] = Math.random() * Math.PI * 2;
       }
 
+      /* GPU morph: all four keyframe poses ship once as static attributes
+         and the vertex shader interpolates between them. The CPU used to
+         rewrite all ~27k positions and re-upload the whole buffer every
+         frame — that loop, not the point count, was the stutter. Now a
+         frame only updates five uniforms. */
       var pGeo = new THREE.BufferGeometry();
-      var posAttr = new THREE.BufferAttribute(new Float32Array(N * 3), 3);
-      posAttr.setUsage(THREE.DynamicDrawUsage);
-      pGeo.setAttribute('position', posAttr);
+      pGeo.setAttribute('position', new THREE.BufferAttribute(treePos, 3));
+      pGeo.setAttribute('aGift', new THREE.BufferAttribute(giftPos, 3));
+      pGeo.setAttribute('aSpiral', new THREE.BufferAttribute(spiralPos, 3));
+      pGeo.setAttribute('aDisc', new THREE.BufferAttribute(discPos, 3));
+      pGeo.setAttribute('aTree', new THREE.BufferAttribute(new Float32Array(treePos), 3));
       pGeo.setAttribute('aColor', new THREE.BufferAttribute(colors, 3));
       pGeo.setAttribute('aSize', new THREE.BufferAttribute(sizes, 1));
       pGeo.setAttribute('aPhase', new THREE.BufferAttribute(phases, 1));
       var pMat = new THREE.ShaderMaterial({
         transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-        uniforms: { uTime: { value: 0 } },
+        uniforms: {
+          uTime: { value: 0 },
+          uFrom: { value: 3 }, uTo: { value: 3 }, uMix: { value: 0 },
+          uSwirl: { value: 0 }, uSway: { value: 0 }
+        },
         vertexShader: [
-          'uniform float uTime;',
+          'uniform float uTime; uniform float uFrom; uniform float uTo; uniform float uMix; uniform float uSwirl; uniform float uSway;',
+          'attribute vec3 aGift; attribute vec3 aSpiral; attribute vec3 aDisc; attribute vec3 aTree;',
           'attribute vec3 aColor; attribute float aSize; attribute float aPhase;',
           'varying vec3 vColor; varying float vTw;',
+          'vec3 pickPose(float idx) {',
+          '  if (idx < 0.5) return aGift;',
+          '  if (idx < 1.5) return aSpiral;',
+          '  if (idx < 2.5) return aDisc;',
+          '  return aTree;',
+          '}',
           'void main() {',
           '  vColor = aColor;',
           '  vTw = 0.72 + 0.28 * sin(uTime * 3.1 + aPhase * 1.7);',
-          '  vec4 mv = modelViewMatrix * vec4(position, 1.0);',
+          '  vec3 pos = mix(pickPose(uFrom), pickPose(uTo), uMix);',
+          '  if (uSwirl != 0.0) {',
+          '    float cs = cos(uSwirl); float sn = sin(uSwirl);',
+          '    pos = vec3(pos.x * cs - pos.z * sn, pos.y, pos.x * sn + pos.z * cs);',
+          '  }',
+          '  if (uSway != 0.0) {',
+          '    pos += vec3(sin(uTime * 1.4 + aPhase), cos(uTime * 1.1 + aPhase) * 0.7, sin(uTime * 0.9 + aPhase * 1.7)) * uSway;',
+          '  }',
+          '  vec4 mv = modelViewMatrix * vec4(pos, 1.0);',
           '  gl_PointSize = aSize * (0.82 + 0.35 * sin(uTime * 2.2 + aPhase)) * (330.0 / -mv.z);',
           '  gl_Position = projectionMatrix * mv;',
           '}'
@@ -600,10 +641,60 @@
         ].join('\n')
       });
       var points = new THREE.Points(pGeo, pMat);
+      points.frustumCulled = false;
       world.add(points);
+      function setParticleMorph(from, to, mixP, swirl, sway) {
+        pMat.uniforms.uFrom.value = from;
+        pMat.uniforms.uTo.value = to;
+        pMat.uniforms.uMix.value = mixP;
+        pMat.uniforms.uSwirl.value = swirl;
+        pMat.uniforms.uSway.value = sway;
+      }
+      /* Shared GPU material for the ribbon strands: positions interpolate
+         disc <-> tree in the vertex shader from a single uF uniform, so
+         the strands cost no per-frame CPU work or buffer uploads either.
+         The JS-side .opacity property stays the control the animation
+         code already uses; it is copied into uOpacity once per frame. */
+      var morphPointMats = [];
+      function makeMorphPointsMaterial(colorHex, size) {
+        var m = new THREE.ShaderMaterial({
+          transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+          uniforms: {
+            uF: { value: 1 }, uOpacity: { value: 0 },
+            uMap: { value: softCircleTexture('rgba(255,255,255,1)', 'rgba(255,255,255,0)') },
+            uColor: { value: new THREE.Color(colorHex) }, uSize: { value: size }
+          },
+          vertexShader: [
+            'uniform float uF; uniform float uSize;',
+            'attribute vec3 aTree; attribute vec3 aDisc;',
+            'void main() {',
+            '  vec3 pos = mix(aDisc, aTree, uF);',
+            '  vec4 mv = modelViewMatrix * vec4(pos, 1.0);',
+            '  gl_PointSize = uSize * (380.0 / -mv.z);',
+            '  gl_Position = projectionMatrix * mv;',
+            '}'
+          ].join('\n'),
+          fragmentShader: [
+            'uniform sampler2D uMap; uniform vec3 uColor; uniform float uOpacity;',
+            'void main() {',
+            '  vec4 tex = texture2D(uMap, gl_PointCoord);',
+            '  gl_FragColor = vec4(uColor, tex.a * uOpacity);',
+            '}'
+          ].join('\n')
+        });
+        morphPointMats.push(m);
+        return m;
+      }
+      function makeMorphGeo(treeArr, discArr) {
+        var g = new THREE.BufferGeometry();
+        g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(treeArr), 3));
+        g.setAttribute('aTree', new THREE.BufferAttribute(treeArr, 3));
+        g.setAttribute('aDisc', new THREE.BufferAttribute(discArr, 3));
+        return g;
+      }
 
       /* ---------- spiral ribbon band on the tree ---------- */
-      var N_RIB = LOW_POWER ? 900 : 1500;
+      var N_RIB = 1500;
       var ribTree = new Float32Array(N_RIB * 3);
       var ribDisc = new Float32Array(N_RIB * 3);
       for (var rk = 0; rk < N_RIB; rk++) {
@@ -620,27 +711,18 @@
         ribDisc[rk * 3 + 1] = 3.1 + rand(-0.6, 0.6);
         ribDisc[rk * 3 + 2] = Math.sin(rda) * rdr * 0.82;
       }
-      var ribGeo = new THREE.BufferGeometry();
-      var ribAttr = new THREE.BufferAttribute(new Float32Array(N_RIB * 3), 3);
-      ribAttr.setUsage(THREE.DynamicDrawUsage);
-      ribGeo.setAttribute('position', ribAttr);
-      var ribMat = new THREE.PointsMaterial({
-        size: 0.24, map: softCircleTexture('rgba(255,255,255,1)', 'rgba(255,255,255,0)'),
-        transparent: true, opacity: 1.0, depthWrite: false,
-        blending: THREE.AdditiveBlending, color: 0xffa9d6
-      });
+      var ribGeo = makeMorphGeo(ribTree, ribDisc);
+      var ribMat = makeMorphPointsMaterial(0xffa9d6, 0.24); ribMat.opacity = 1.0;
       var ribbon = new THREE.Points(ribGeo, ribMat);
+      ribbon.frustumCulled = false;
       world.add(ribbon);
-      var ribCoreMat = new THREE.PointsMaterial({
-        size: 0.11, map: softCircleTexture('rgba(255,255,255,1)', 'rgba(255,255,255,0)'),
-        transparent: true, opacity: 0.95, depthWrite: false,
-        blending: THREE.AdditiveBlending, color: 0xffffff
-      });
+      var ribCoreMat = makeMorphPointsMaterial(0xffffff, 0.11); ribCoreMat.opacity = 0.95;
       var ribbonCore = new THREE.Points(ribGeo, ribCoreMat);
+      ribbonCore.frustumCulled = false;
       world.add(ribbonCore);
 
       /* second spiral strand: offset by PI for a double-helix pink / white light band */
-      var N_RIB2 = LOW_POWER ? 900 : 1500;
+      var N_RIB2 = 1500;
       var rib2Tree = new Float32Array(N_RIB2 * 3);
       var rib2Disc = new Float32Array(N_RIB2 * 3);
       for (var rk2 = 0; rk2 < N_RIB2; rk2++) {
@@ -657,23 +739,14 @@
         rib2Disc[rk2 * 3 + 1] = 3.1 + rand(-0.6, 0.6);
         rib2Disc[rk2 * 3 + 2] = Math.sin(rda2) * rdr2 * 0.82;
       }
-      var rib2Geo = new THREE.BufferGeometry();
-      var rib2Attr = new THREE.BufferAttribute(new Float32Array(N_RIB2 * 3), 3);
-      rib2Attr.setUsage(THREE.DynamicDrawUsage);
-      rib2Geo.setAttribute('position', rib2Attr);
-      var rib2Mat = new THREE.PointsMaterial({
-        size: 0.20, map: softCircleTexture('rgba(255,255,255,1)', 'rgba(255,255,255,0)'),
-        transparent: true, opacity: 0.85, depthWrite: false,
-        blending: THREE.AdditiveBlending, color: 0xffffff
-      });
+      var rib2Geo = makeMorphGeo(rib2Tree, rib2Disc);
+      var rib2Mat = makeMorphPointsMaterial(0xffffff, 0.20); rib2Mat.opacity = 0.85;
       var ribbon2 = new THREE.Points(rib2Geo, rib2Mat);
+      ribbon2.frustumCulled = false;
       world.add(ribbon2);
-      var rib2CoreMat = new THREE.PointsMaterial({
-        size: 0.09, map: softCircleTexture('rgba(255,255,255,1)', 'rgba(255,255,255,0)'),
-        transparent: true, opacity: 0.9, depthWrite: false,
-        blending: THREE.AdditiveBlending, color: 0xffc2dd
-      });
+      var rib2CoreMat = makeMorphPointsMaterial(0xffc2dd, 0.09); rib2CoreMat.opacity = 0.9;
       var ribbon2Core = new THREE.Points(rib2Geo, rib2CoreMat);
+      ribbon2Core.frustumCulled = false;
       world.add(ribbon2Core);
 
       /* layered halo rings around the tree — faint silver-pink ellipses at three heights */
@@ -708,7 +781,7 @@
       world.add(haloGroup);
 
       /* gold twinkling star points sprinkled on the foliage surface */
-      var N_GSTAR = LOW_POWER ? 240 : 380;
+      var N_GSTAR = 380;
       var gstarPos = new Float32Array(N_GSTAR * 3);
       for (var gi = 0; gi < N_GSTAR; gi++) {
         var gt = Math.pow(Math.random(), 0.8);
@@ -730,7 +803,7 @@
       world.add(gstars);
 
       /* ---------- particle heart on top ---------- */
-      var N_HEART = LOW_POWER ? 420 : 650;
+      var N_HEART = 650;
       var heartPos = new Float32Array(N_HEART * 3);
       var hCount = 0, guard = 0;
       while (hCount < N_HEART && guard++ < 20000) {
@@ -851,7 +924,7 @@
       world.add(decoGroup);
 
       /* ---------- golden ripple particle disc under the tree ---------- */
-      var N_RIP = LOW_POWER ? 3200 : 6500;
+      var N_RIP = 6500;
       var ripPos = new Float32Array(N_RIP * 3);
       var ripCol = new Float32Array(N_RIP * 3);
       var ripR = new Float32Array(N_RIP);
@@ -867,16 +940,42 @@
         ripCol[ri * 3] = tmpColor.r; ripCol[ri * 3 + 1] = tmpColor.g; ripCol[ri * 3 + 2] = tmpColor.b;
       }
       var ripGeo = new THREE.BufferGeometry();
-      var ripAttr = new THREE.BufferAttribute(ripPos, 3);
-      ripAttr.setUsage(THREE.DynamicDrawUsage);
-      ripGeo.setAttribute('position', ripAttr);
+      ripGeo.setAttribute('position', new THREE.BufferAttribute(ripPos, 3));
       ripGeo.setAttribute('color', new THREE.BufferAttribute(ripCol, 3));
-      var ripMat = new THREE.PointsMaterial({
-        size: 0.13, map: softCircleTexture('rgba(255,255,255,1)', 'rgba(255,255,255,0)'),
-        transparent: true, opacity: 0, depthWrite: false, vertexColors: true,
-        blending: THREE.AdditiveBlending
+      ripGeo.setAttribute('aRadius', new THREE.BufferAttribute(ripR, 1));
+      /* ripple wave runs in the shader from uTime — no per-frame loop
+         over the 6.5k ground points and no buffer re-upload */
+      var ripMat = new THREE.ShaderMaterial({
+        transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, vertexColors: true,
+        uniforms: {
+          uTime: { value: 0 }, uOpacity: { value: 0 },
+          uMap: { value: softCircleTexture('rgba(255,255,255,1)', 'rgba(255,255,255,0)') }
+        },
+        vertexShader: [
+          'uniform float uTime;',
+          'attribute float aRadius;',
+          'varying vec3 vColor;',
+          'void main() {',
+          '  vColor = color;',
+          '  vec3 pos = position;',
+          '  pos.y = -1.0 + sin(uTime * 1.7 - aRadius * 1.25) * 0.085;',
+          '  vec4 mv = modelViewMatrix * vec4(pos, 1.0);',
+          '  gl_PointSize = 0.13 * (380.0 / -mv.z);',
+          '  gl_Position = projectionMatrix * mv;',
+          '}'
+        ].join('\n'),
+        fragmentShader: [
+          'uniform sampler2D uMap; uniform float uOpacity;',
+          'varying vec3 vColor;',
+          'void main() {',
+          '  vec4 tex = texture2D(uMap, gl_PointCoord);',
+          '  gl_FragColor = vec4(vColor, tex.a * uOpacity);',
+          '}'
+        ].join('\n')
       });
+      ripMat.opacity = 0;
       var ripple = new THREE.Points(ripGeo, ripMat);
+      ripple.frustumCulled = false;
       world.add(ripple);
 
       /* expanding concentric ripple rings on the ground */
@@ -916,8 +1015,8 @@
         scene.add(pts);
         return sm;
       }
-      var sfMatA = makeStarLayer(LOW_POWER ? 600 : 1200, 0xffe9f4);
-      var sfMatB = makeStarLayer(LOW_POWER ? 600 : 1200, 0xffd9a0);
+      var sfMatA = makeStarLayer(1200, 0xffe9f4);
+      var sfMatB = makeStarLayer(1200, 0xffd9a0);
 
       /* trunk */
       var trunk = new THREE.Mesh(
@@ -1203,7 +1302,7 @@
             fragmentShader: auroraFrag
           });
           auroraMats.push(mat);
-          var mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h, LOW_POWER ? 72 : 160, LOW_POWER ? 12 : 24), mat);
+          var mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h, 160, 24), mat);
           mesh.position.set(0, y, z);
           mesh.rotation.z = tilt;
           auroraGroup.add(mesh);
@@ -1245,7 +1344,7 @@
       })();
 
       /* snow */
-      var SNOW = LOW_POWER ? 700 : 1400;
+      var SNOW = 1400;
       var snowPos = new Float32Array(SNOW * 3);
       var snowSpeed = new Float32Array(SNOW);
       for (var s2 = 0; s2 < SNOW; s2++) {
@@ -1254,10 +1353,38 @@
       }
       var snowGeo = new THREE.BufferGeometry();
       snowGeo.setAttribute('position', new THREE.BufferAttribute(snowPos, 3));
-      var snow = new THREE.Points(snowGeo, new THREE.PointsMaterial({
-        size: 0.09, map: softCircleTexture('rgba(255,255,255,1)', 'rgba(255,255,255,0)'),
-        transparent: true, opacity: 0.8, depthWrite: false, color: 0xffeef7
-      }));
+      snowGeo.setAttribute('aSpeed', new THREE.BufferAttribute(snowSpeed, 1));
+      /* snowfall also runs in the shader: y wraps in a 13-unit fall cycle
+         from uTime, x drifts on a sine — zero per-frame CPU cost */
+      var snowMat = new THREE.ShaderMaterial({
+        transparent: true, depthWrite: false,
+        uniforms: {
+          uTime: { value: 0 }, uFall: { value: 1 },
+          uMap: { value: softCircleTexture('rgba(255,255,255,1)', 'rgba(255,255,255,0)') }
+        },
+        vertexShader: [
+          'uniform float uTime; uniform float uFall;',
+          'attribute float aSpeed;',
+          'void main() {',
+          '  vec3 pos = position;',
+          '  float ph = position.x * 3.1 + position.z * 1.7;',
+          '  pos.y = -1.0 + mod(position.y + 1.0 - uTime * aSpeed * uFall, 13.0);',
+          '  pos.x += sin(uTime * 0.7 + ph) * 0.22;',
+          '  vec4 mv = modelViewMatrix * vec4(pos, 1.0);',
+          '  gl_PointSize = 0.09 * (380.0 / -mv.z);',
+          '  gl_Position = projectionMatrix * mv;',
+          '}'
+        ].join('\n'),
+        fragmentShader: [
+          'uniform sampler2D uMap;',
+          'void main() {',
+          '  vec4 tex = texture2D(uMap, gl_PointCoord);',
+          '  gl_FragColor = vec4(vec3(1.0, 0.933, 0.969), tex.a * 0.8);',
+          '}'
+        ].join('\n')
+      });
+      var snow = new THREE.Points(snowGeo, snowMat);
+      snow.frustumCulled = false;
       scene.add(snow);
 
       /* ---------- occasional meteors (background, subtle) ---------- */
@@ -1339,7 +1466,7 @@
         var launchX = burstX + rand(-0.7, 0.7);
         rocket.position.set(launchX, -0.6, burstZ);
         fireworkGroup.add(rocket);
-        var count = LOW_POWER ? 44 + Math.floor(Math.random() * 16) : 72 + Math.floor(Math.random() * 30);
+        var count = 72 + Math.floor(Math.random() * 30);
         var bPos = new Float32Array(count * 3);
         var bVel = new Float32Array(count * 3);
         for (var fi = 0; fi < count; fi++) {
@@ -1748,38 +1875,27 @@
 
       /* ---------- animation ---------- */
       var clock = new THREE.Clock();
-      var posArr = posAttr.array;
-      var ribArr = ribAttr.array;
-      var rib2Arr = rib2Attr.array;
+      var _cm1 = new THREE.Matrix4(), _cm2 = new THREE.Matrix4();
+      var _cq1 = new THREE.Quaternion(), _cq2 = new THREE.Quaternion();
+      var _ct1 = new THREE.Vector3(), _ct2 = new THREE.Vector3(), _cup = new THREE.Vector3(0, 1, 0);
 
-      function introPositions(e, swayAmp, time) {
-        var A, B, p;
-        if (e < 1.2) { A = giftPos; B = giftPos; p = 0; }
-        else if (e < 4.2) { A = giftPos; B = spiralPos; p = easeInOut(seg(e, 1.2, 4.2)); }
-        else if (e < 6.8) { A = spiralPos; B = discPos; p = easeInOut(seg(e, 4.2, 6.8)); }
-        else if (e < 10.6) { A = discPos; B = treePos; p = easeInOut(seg(e, 6.8, 10.6)); }
-        else { A = treePos; B = treePos; p = 0; }
+      /* Intro morph stages for the GPU shader: pose indices are
+         0 gift, 1 spiral, 2 disc, 3 tree. Easing is applied to the
+         stage progress here; the interpolation itself is per-vertex
+         on the GPU, so the opening runs at full point density. */
+      function introPositions(e, swayAmp) {
+        var from, to, p;
+        if (e < 1.2) { from = 0; to = 0; p = 0; }
+        else if (e < 4.2) { from = 0; to = 1; p = easeInOut(seg(e, 1.2, 4.2)); }
+        else if (e < 6.8) { from = 1; to = 2; p = easeInOut(seg(e, 4.2, 6.8)); }
+        else if (e < 10.6) { from = 2; to = 3; p = easeInOut(seg(e, 6.8, 10.6)); }
+        else { from = 3; to = 3; p = 0; }
         var swirl = (e >= 1.2 && e < 4.2) ? (1 - p) * 1.6 : 0;
-        var cs = Math.cos(swirl), sn = Math.sin(swirl);
-        var useSway = !LOW_POWER && swayAmp !== 0;
-        for (var i = 0; i < N; i++) {
-          var j = i * 3;
-          var x = A[j] + (B[j] - A[j]) * p;
-          var y = A[j + 1] + (B[j + 1] - A[j + 1]) * p;
-          var z = A[j + 2] + (B[j + 2] - A[j + 2]) * p;
-          if (swirl) { var rx = x * cs - z * sn, rz = x * sn + z * cs; x = rx; z = rz; }
-          if (useSway) {
-            posArr[j] = x + Math.sin(time * 1.4 + phases[i]) * swayAmp;
-            posArr[j + 1] = y + Math.cos(time * 1.1 + phases[i]) * swayAmp * 0.7;
-            posArr[j + 2] = z + Math.sin(time * 0.9 + phases[i] * 1.7) * swayAmp;
-          } else { posArr[j] = x; posArr[j + 1] = y; posArr[j + 2] = z; }
-        }
-        posAttr.needsUpdate = true;
+        setParticleMorph(from, to, p, swirl, swayAmp);
       }
 
       var frameNo = 0;
       var slowFrames = 0;
-      var lastRibbonRf = -1;
       function animate() {
         requestAnimationFrame(animate);
         try {
@@ -1805,7 +1921,7 @@
             var e = time - intro.start;
             if (e >= INTRO_LEN || reduced) { finishIntro(); }
             else {
-              introPositions(e, swayAmp, time);
+              introPositions(e, swayAmp);
               updateTyper(e, false);
               fTree = easeInOut(seg(e, 6.8, 10.6));
               /* hero gift opening */
@@ -1852,29 +1968,11 @@
             }
           }
           if (!intro.active) {
-            formFactor += (formGoal - formFactor) * Math.min(1, dt * 1.6);
-            var f = easeInOut(THREE.MathUtils.clamp(formFactor, 0, 1));
+            formFactor += (formGoal - formFactor) * dampF(1.7, dt);
+            if (Math.abs(formGoal - formFactor) < 0.0008) formFactor = formGoal;
+            var f = smoother(THREE.MathUtils.clamp(formFactor, 0, 1));
             fTree = f;
-            var useSway2 = !LOW_POWER && swayAmp !== 0;
-            /* once the form has settled, low-power devices skip the full
-               per-particle rewrite on alternate frames — the shader twinkle
-               and group rotation keep the scene alive at half the CPU cost */
-            var skipParticles = LOW_POWER && Math.abs(formGoal - formFactor) < 0.002 && (frameNo % 2 === 1);
-            if (!skipParticles) {
-              for (var i2 = 0; i2 < N; i2++) {
-                var j2 = i2 * 3;
-                if (useSway2) {
-                  posArr[j2] = discPos[j2] + (treePos[j2] - discPos[j2]) * f + Math.sin(time * 1.4 + phases[i2]) * swayAmp;
-                  posArr[j2 + 1] = discPos[j2 + 1] + (treePos[j2 + 1] - discPos[j2 + 1]) * f + Math.cos(time * 1.1 + phases[i2]) * swayAmp * 0.7;
-                  posArr[j2 + 2] = discPos[j2 + 2] + (treePos[j2 + 2] - discPos[j2 + 2]) * f + Math.sin(time * 0.9 + phases[i2] * 1.7) * swayAmp;
-                } else {
-                  posArr[j2] = discPos[j2] + (treePos[j2] - discPos[j2]) * f;
-                  posArr[j2 + 1] = discPos[j2 + 1] + (treePos[j2 + 1] - discPos[j2 + 1]) * f;
-                  posArr[j2 + 2] = discPos[j2 + 2] + (treePos[j2 + 2] - discPos[j2 + 2]) * f;
-                }
-              }
-              posAttr.needsUpdate = true;
-            }
+            setParticleMorph(2, 3, f, 0, swayAmp);
             ribGeo.setDrawRange(0, N_RIB);
             rib2Geo.setDrawRange(0, N_RIB2);
             rib2Mat.opacity = 0.85 * f;
@@ -1896,32 +1994,22 @@
             heart.scale.set(hs2, hs2, hs2);
           }
 
-          /* ribbon positions follow tree <-> disc blend — they only depend
-             on rf, so once the blend settles the buffers are left alone
-             instead of being rewritten every frame */
+          /* ribbon blend + opacity: two uniform writes per material,
+             the interpolation itself is in the ribbon vertex shader */
           var rf = fTree == null ? 1 : fTree;
-          if (Math.abs(rf - lastRibbonRf) > 0.0005) {
-            lastRibbonRf = rf;
-            for (var r2 = 0; r2 < N_RIB; r2++) {
-              var rj = r2 * 3;
-              ribArr[rj] = ribDisc[rj] + (ribTree[rj] - ribDisc[rj]) * rf;
-              ribArr[rj + 1] = ribDisc[rj + 1] + (ribTree[rj + 1] - ribDisc[rj + 1]) * rf;
-              ribArr[rj + 2] = ribDisc[rj + 2] + (ribTree[rj + 2] - ribDisc[rj + 2]) * rf;
-            }
-            ribAttr.needsUpdate = true;
-            for (var r3 = 0; r3 < N_RIB2; r3++) {
-              var rj3 = r3 * 3;
-              rib2Arr[rj3] = rib2Disc[rj3] + (rib2Tree[rj3] - rib2Disc[rj3]) * rf;
-              rib2Arr[rj3 + 1] = rib2Disc[rj3 + 1] + (rib2Tree[rj3 + 1] - rib2Disc[rj3 + 1]) * rf;
-              rib2Arr[rj3 + 2] = rib2Disc[rj3 + 2] + (rib2Tree[rj3 + 2] - rib2Disc[rj3 + 2]) * rf;
-            }
-            rib2Attr.needsUpdate = true;
+          for (var rmi = 0; rmi < morphPointMats.length; rmi++) {
+            morphPointMats[rmi].uniforms.uF.value = rf;
+            morphPointMats[rmi].uniforms.uOpacity.value = morphPointMats[rmi].opacity;
           }
+          ripMat.uniforms.uTime.value = time;
+          ripMat.uniforms.uOpacity.value = ripMat.opacity;
+          snowMat.uniforms.uTime.value = time;
+          snowMat.uniforms.uFall.value = reduced ? 0.4 : 1;
 
           if (!dragging) rotYGoal += dt * (reduced ? 0.03 : 0.10) * (mode === 'scatter' && !intro.active ? 1.8 : 1);
-          rotY += (rotYGoal - rotY) * Math.min(1, dt * 6);
-          camRadius += (camRadiusGoal - camRadius) * Math.min(1, dt * 4);
-          camHeight += (camHeightGoal - camHeight) * Math.min(1, dt * 4);
+          rotY += (rotYGoal - rotY) * dampF(6.3, dt);
+          camRadius += (camRadiusGoal - camRadius) * dampF(4.2, dt);
+          camHeight += (camHeightGoal - camHeight) * dampF(4.2, dt);
           world.rotation.y = rotY;
           camera.position.set(0, camHeight, camRadius);
           camera.lookAt(0, viewY, 0);
@@ -1929,15 +2017,7 @@
           topLight.intensity = 78 + Math.sin(time * 2.2) * 14;
           giftA.rotation.y += dt * 0.15; giftC.rotation.y -= dt * 0.12;
 
-          /* golden ripple: concentric waves travelling outward
-             (low-power: updated on alternate frames, motion stays smooth) */
-          if (!LOW_POWER || frameNo % 2 === 0) {
-            var rp = ripAttr.array;
-            for (var rpi = 0; rpi < N_RIP; rpi++) {
-              rp[rpi * 3 + 1] = -1.0 + Math.sin(time * 1.7 - ripR[rpi] * 1.25) * 0.085;
-            }
-            ripAttr.needsUpdate = true;
-          }
+          /* golden ripple wave: pure function of time in the shader */
           ripple.rotation.y = time * 0.03;
           sfMatA.opacity = 0.5 + 0.35 * Math.sin(time * 0.8);
           sfMatB.opacity = 0.5 + 0.35 * Math.sin(time * 0.8 + Math.PI);
@@ -1953,22 +2033,9 @@
             rippleRingMats[rri2].opacity = (1 - rPhase) * (1 - rPhase) * 0.34 * rf;
           }
 
-          if (!LOW_POWER || frameNo % 2 === 0) {
-            var sp = snowGeo.attributes.position.array;
-            var snowDt = LOW_POWER ? dt * 2 : dt;
-            for (var q = 0; q < SNOW; q++) {
-              sp[q * 3 + 1] -= snowSpeed[q] * snowDt * (reduced ? 0.4 : 1);
-              if (!LOW_POWER) sp[q * 3] += Math.sin(time * 0.7 + q) * snowDt * 0.15;
-              if (sp[q * 3 + 1] < -1.1) sp[q * 3 + 1] = 12;
-            }
-            snowGeo.attributes.position.needsUpdate = true;
-          }
-
-          /* aurora flow + moon gentle glow (low-power: time advances on
-             alternate frames — the curtains move slowly by design) */
-          if (!LOW_POWER || frameNo % 2 === 0) {
-            for (var aui = 0; aui < auroraMats.length; aui++) auroraMats[aui].uniforms.uTime.value = time;
-          }
+          /* aurora flow + moon gentle glow: uTime is elapsed time, so
+             the curtains advance identically at any frame rate */
+          for (var aui = 0; aui < auroraMats.length; aui++) auroraMats[aui].uniforms.uTime.value = time;
           if (moonGlowMat) moonGlowMat.opacity = 0.32 + 0.09 * Math.sin(time * 1.1);
           if (moonMat) moonMat.opacity = 0.88 + 0.07 * Math.sin(time * 1.1 + 0.6);
 
@@ -2010,7 +2077,7 @@
                   fw.rocket.visible = false; fw.rocketMat.opacity = 0;
                   fw.burst.visible = true;
                 } else {
-                  var rEase = 1 - Math.pow(1 - rp2, 2);
+                  var rEase = easeOut(rp2);
                   fw.rocket.position.y = -0.6 + (fw.burstY + 0.6) * rEase;
                   fw.rocket.position.x = fw.launchX + (fw.burstX - fw.launchX) * rEase;
                   fw.rocketMat.opacity = 0.44 * Math.min(1, rp2 * 3);
@@ -2019,7 +2086,7 @@
                 var bp = fElapsed / fw.burstDur;
                 if (bp >= 1) { removeFirework(fw); fireworks.splice(fwi, 1); continue; }
                 var arr = fw.bAttr.array;
-                var dragF = Math.max(0, 1 - 0.85 * dt);
+                var dragF = Math.exp(-0.85 * dt);
                 for (var bi = 0; bi < fw.count; bi++) {
                   var bj = bi * 3;
                   fw.bVel[bj] *= dragF;
@@ -2030,32 +2097,56 @@
                   arr[bj + 2] += fw.bVel[bj + 2] * dt;
                 }
                 fw.bAttr.needsUpdate = true;
-                fw.bMat.opacity = 0.58 * (1 - bp) * Math.min(1, bp / 0.05 + 0.15);
-                fw.flashMat.opacity = bp < 0.28 ? 0.30 * (1 - bp / 0.28) : 0;
+                fw.bMat.opacity = 0.58 * (1 - smoother(bp)) * Math.min(1, bp / 0.05 + 0.15);
+                fw.flashMat.opacity = bp < 0.28 ? 0.30 * (1 - smoother(bp / 0.28)) : 0;
               }
             }
           }
 
-          /* cards fade in once the tree has formed */
-          var cardIn = intro.active ? seg(time - intro.start, 9.6, 11.4) : 1;
+          /* cards fade in once the tree has formed (fade itself eased) */
+          var cardIn = intro.active ? smoother(seg(time - intro.start, 9.6, 11.4)) : 1;
           cardGroup.visible = cardIn > 0;
+          /* Focused photo size is solved from the camera frustum at the
+             focus distance every frame, never a fixed magnification:
+             portrait phones get ~83% of the visible width and at most
+             ~46% of the visible height, centred 10% below screen centre
+             so the whole card (photo + caption strip) sits in the free
+             band between the blessing at the top and the control bar at
+             the bottom — no overflow, nothing covered. Landscape keeps
+             a calmer ~36% width / ~60% height, centred. */
+          var focusDist = 4.6;
+          var visH = 2 * focusDist * Math.tan(THREE.MathUtils.degToRad(camera.fov * 0.5));
+          var visW = visH * camera.aspect;
+          var isPortraitView = camera.aspect < 1;
+          var focusScale = isPortraitView
+            ? Math.min(0.83 * visW / 1.5, 0.46 * visH / 1.875)
+            : Math.min(0.36 * visW / 1.5, 0.60 * visH / 1.875);
+          var focusY = viewY - (isPortraitView ? visH * 0.10 : 0);
           for (var ci2 = 0; ci2 < cards.length; ci2++) {
             var card = cards[ci2], u = card.userData;
             var isFocus = mode === 'photo' && ci2 === focusIndex && !intro.active;
-            u.focusT += ((isFocus ? 1 : 0) - u.focusT) * Math.min(1, dt * 4.5);
+            u.focusT += ((isFocus ? 1 : 0) - u.focusT) * dampF(4.7, dt);
+            if (Math.abs((isFocus ? 1 : 0) - u.focusT) < 0.0015) u.focusT = isFocus ? 1 : 0;
+            var fe = smoother(u.focusT);
             var ang2 = u.angle + rotY;
             var ox = Math.cos(ang2) * u.radius * cardOrbitScale, oz = Math.sin(ang2) * u.radius * cardOrbitScale;
-            var fx = 0, fy = 3.2, fz = camRadius - 4.4;
+            var fx = 0, fy = focusY, fz = camRadius - focusDist;
             card.position.set(
-              ox + (fx - ox) * u.focusT,
-              u.height + (fy - u.height) * u.focusT + (isFocus ? 0 : Math.sin(time * 0.9 + ci2 * 1.7) * 0.08),
-              oz + (fz - oz) * u.focusT
+              ox + (fx - ox) * fe,
+              u.height + (fy - u.height) * fe + (1 - fe) * Math.sin(time * 0.9 + ci2 * 1.7) * 0.08,
+              oz + (fz - oz) * fe
             );
-            var sc = (0.82 + 0.18 * rf) * (1 + u.focusT * 0.85);
+            var orbitSc = 0.82 + 0.18 * rf;
+            var sc = orbitSc + (focusScale - orbitSc) * fe;
             card.scale.set(sc, sc, sc);
             card.material.opacity = cardIn * (mode === 'photo' && !isFocus && !intro.active ? 0.35 : (0.35 + 0.65 * rf));
-            if (u.focusT > 0.5) card.lookAt(camera.position.x, card.position.y, camera.position.z);
-            else card.lookAt(Math.cos(ang2) * 20, card.position.y, Math.sin(ang2) * 20);
+            /* orientation slerps with the same eased focus factor, so a
+               card turning to face the camera never snaps mid-flight */
+            _ct1.set(Math.cos(ang2) * 20, card.position.y, Math.sin(ang2) * 20);
+            _cm1.lookAt(card.position, _ct1, _cup); _cq1.setFromRotationMatrix(_cm1);
+            _ct2.set(camera.position.x, card.position.y, camera.position.z);
+            _cm2.lookAt(card.position, _ct2, _cup); _cq2.setFromRotationMatrix(_cm2);
+            card.quaternion.slerpQuaternions(_cq1, _cq2, fe);
           }
 
           renderer.render(scene, camera);
