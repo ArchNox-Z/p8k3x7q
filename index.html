@@ -20,7 +20,7 @@
         font-weight: 400; font-style: normal; font-display: swap;
       }
       :root {
-        --bg: #050208;
+        --bg: #0d1b3e;
         --panel: rgba(22, 8, 18, 0.66);
         --panel-line: rgba(255, 143, 199, 0.30);
         --ink: #fdf2f8;
@@ -443,8 +443,8 @@
       renderer.toneMappingExposure = 1.34;
 
       var scene = new THREE.Scene();
-      scene.background = new THREE.Color(0x050208);
-      scene.fog = new THREE.FogExp2(0x050208, 0.026);
+      scene.background = new THREE.Color(0x0d1b3e);
+      scene.fog = new THREE.FogExp2(0x0d1b3e, 0.026);
 
       var camera = new THREE.PerspectiveCamera(55, 1, 0.1, 100);
       var camRadius = 12.6, camRadiusGoal = 12.6;
@@ -1018,6 +1018,100 @@
       var sfMatA = makeStarLayer(1200, 0xffe9f4);
       var sfMatB = makeStarLayer(1200, 0xffd9a0);
 
+      /* ---------- Van Gogh starry-night sky backdrop ----------
+         One far plane (z=-30, behind the aurora curtains at -16..-25)
+         with a single procedural shader: domain-warped fbm makes the
+         rolling blue swirls, three vortex centres curl them into
+         spirals, and a short star loop paints warm golden orbs with
+         swirling halos. Brightness is mid-level on purpose: the sky
+         reads clearly as Starry Night, but its blues sit a step below
+         the pink tree's additive glow, and a lavender tint inside the
+         swirls ties it to the tree. Motion is a very slow warp drift
+         plus a gentle star pulse from uTime — one draw call, no
+         per-frame CPU work, full density elsewhere untouched. */
+      var starryMat = new THREE.ShaderMaterial({
+        depthWrite: false, fog: false,
+        uniforms: { uTime: { value: 0 }, uAspect: { value: 1.8 } },
+        vertexShader: [
+          'varying vec2 vUv;',
+          'void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }'
+        ].join('\n'),
+        fragmentShader: [
+          'uniform float uTime; uniform float uAspect;',
+          'varying vec2 vUv;',
+          'float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7)))*43758.5453); }',
+          'float noise(vec2 p){ vec2 i = floor(p); vec2 f = fract(p); f = f*f*(3.0 - 2.0*f);',
+          ' return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y); }',
+          'float fbm(vec2 p){ float v = 0.0; float a = 0.5;',
+          ' for(int k = 0; k < 4; k++){ v += a*noise(p); p *= 2.03; a *= 0.5; } return v; }',
+          'vec3 starGlow(vec2 p, vec2 c, float r, float seed){',
+          ' vec2 d = p - c; float dist = length(d); float ang = atan(d.y, d.x);',
+          ' float tw = 0.82 + 0.18*sin(uTime*0.7 + seed*7.0);',
+          ' float core = exp(-dist*dist/(r*r));',
+          ' float halo = exp(-pow(dist - r*2.4, 2.0)/(r*r*1.4)) * (0.45 + 0.55*(0.5 + 0.5*sin(ang*3.0 - dist*26.0 + seed*4.0)));',
+          ' return (vec3(1.0, 0.83, 0.45)*core*0.68 + vec3(0.95, 0.75, 0.38)*halo*0.28) * tw;',
+          '}',
+          'vec3 vortex(vec2 p, vec2 c, float r, float f){',
+          ' vec2 d = p - c; float dist = length(d); float ang = atan(d.y, d.x);',
+          ' float fall = exp(-dist*dist/(r*r));',
+          /* arm contrast: sharpened bright crests plus genuinely dark
+             inter-arm bands (a subtractive term), so the spiral reads
+             by light/dark contrast while the mean brightness — and the
+             dark pocket behind the tree — stay as they were */
+          ' float armWave = sin(ang*2.0 - dist*26.0 + f*4.5);',
+          ' float armHi = pow(0.5 + 0.5*armWave, 2.4);',
+          ' float armLo = pow(0.5 - 0.5*armWave, 1.8);',
+          ' vec3 v = vec3(0.46, 0.58, 0.88) * fall * armHi * 0.78;',
+          ' v -= vec3(0.055, 0.075, 0.17) * fall * armLo * 0.95;',
+          ' v += vec3(0.62, 0.68, 0.86) * exp(-dist*dist/(r*r*0.16)) * 0.22;',
+          ' return v;',
+          '}',
+          'void main(){',
+          ' vec2 p = vec2(vUv.x * uAspect, vUv.y);',
+          ' float t = uTime * 0.016;',
+          /* rolling sky: warped fbm bands flowing sideways */
+          ' vec2 q = vec2(fbm(p*1.7 + vec2(t, 0.0)), fbm(p*1.7 + vec2(5.2, 1.3) - vec2(t*0.7, 0.0)));',
+          ' vec2 r = vec2(fbm(p*1.7 + 3.0*q + vec2(1.7, 9.2) + vec2(t*0.6, 0.0)), fbm(p*1.7 + 3.0*q + vec2(8.3, 2.8)));',
+          ' float f = fbm(p*1.7 + 3.5*r);',
+          ' float strata = sin((vUv.y*10.0 + f*6.5 + sin(p.x*2.2 + f*3.0)*0.7) * 1.6) * 0.5 + 0.5;',
+          /* base: deep indigo low, cobalt up top — kept a clear step
+             below the tree brightness; the swirls read from the
+             light/dark band contrast, not from overall brightness */
+          ' vec3 col = mix(vec3(0.045, 0.065, 0.19), vec3(0.065, 0.115, 0.30), smoothstep(0.05, 0.95, vUv.y));',
+          ' col += vec3(0.07, 0.12, 0.26) * f;',
+          ' col += vec3(0.13, 0.20, 0.38) * strata * 0.34;',
+          ' col -= vec3(0.020, 0.022, 0.045) * (1.0 - strata);',
+          /* lavender-pink breath inside the swirls so the sky harmonises with the pink tree */
+          ' col += vec3(0.16, 0.08, 0.20) * pow(f, 2.0) * 0.5;',
+          /* vortices: curl the band pattern around three spiral centres,
+             placed off-centre so no bright core sits behind the tree */
+          ' col += vortex(p, vec2(1.30, 0.80), 0.34, f);',
+          ' col += vortex(p, vec2(0.42, 0.82), 0.27, f);',
+          ' col += vortex(p, vec2(1.58, 0.50), 0.18, f);',
+          /* golden Van Gogh stars with swirling halos */
+          ' col += starGlow(p, vec2(0.30, 0.84), 0.021, 1.0);',
+          ' col += starGlow(p, vec2(0.72, 0.90), 0.017, 2.0);',
+          ' col += starGlow(p, vec2(1.60, 0.44), 0.014, 3.0);',
+          ' col += starGlow(p, vec2(1.38, 0.86), 0.024, 4.0);',
+          ' col += starGlow(p, vec2(1.66, 0.64), 0.016, 5.0);',
+          ' col += starGlow(p, vec2(0.52, 0.62), 0.013, 6.0);',
+          ' col += starGlow(p, vec2(0.22, 0.46), 0.012, 7.0);',
+          ' col += starGlow(p, vec2(1.70, 0.92), 0.018, 8.0);',
+          /* calm dark pocket behind the tree (centre of the plane) so
+             the pink foliage stays the brightest, clearest subject */
+          ' vec2 cd = vec2((p.x - 0.90) / 0.34, (vUv.y - 0.44) / 0.30);',
+          ' col *= 1.0 - 0.30 * exp(-dot(cd, cd));',
+          /* lower sky deepens toward the horizon so the tree base and gifts stay in front */
+          ' col *= 0.70 + 0.30*smoothstep(0.0, 0.42, vUv.y);',
+          ' gl_FragColor = vec4(col, 1.0);',
+          '}'
+        ].join('\n')
+      });
+      var starrySky = new THREE.Mesh(new THREE.PlaneGeometry(90, 50), starryMat);
+      starrySky.position.set(0, 9, -30);
+      starrySky.frustumCulled = false;
+      scene.add(starrySky);
+
       /* trunk */
       var trunk = new THREE.Mesh(
         new THREE.CylinderGeometry(0.30, 0.42, 1.1, 10),
@@ -1309,12 +1403,12 @@
         }
         /* wide diffuse backdrop wash first, then five distinct curtains front to back,
            spanning more of the sky above and behind the tree than before */
-        band(54, 10.5, 11.4, -25.0, 0.10, 5.2, 1.6, 0.020, [0x3ecf8e, 0x7a5cff, 0xff6fb3]);
-        band(46, 8.0, 11.0, -22.5, 0.15, 1.3, 1.35, -0.028, [0x4fe3a1, 0x8b5cf6, 0xff7fc0]);
-        band(40, 6.6, 10.4, -20.5, 0.18, 3.1, 1.10, 0.038, [0x6fe3c1, 0x9b6bff, 0xff8fc7]);
-        band(34, 5.4, 9.8, -18.8, 0.21, 0.0, 0.90, -0.045, [0x5fe8b0, 0xa06bff, 0xff9ecd]);
-        band(27, 4.4, 9.2, -17.4, 0.20, 4.4, 0.72, 0.030, [0x7ef0c1, 0xb07fff, 0xffb3d1]);
-        band(20, 3.4, 8.8, -16.4, 0.17, 5.9, 0.55, -0.022, [0x8ff5cd, 0xc09aff, 0xffc2dd]);
+        band(54, 10.5, 11.4, -25.0, 0.06, 5.2, 1.6, 0.020, [0x3ecf8e, 0x7a5cff, 0xff6fb3]);
+        band(46, 8.0, 11.0, -22.5, 0.11, 1.3, 1.35, -0.028, [0x4fe3a1, 0x8b5cf6, 0xff7fc0]);
+        band(40, 6.6, 10.4, -20.5, 0.14, 3.1, 1.10, 0.038, [0x6fe3c1, 0x9b6bff, 0xff8fc7]);
+        band(34, 5.4, 9.8, -18.8, 0.16, 0.0, 0.90, -0.045, [0x5fe8b0, 0xa06bff, 0xff9ecd]);
+        band(27, 4.4, 9.2, -17.4, 0.15, 4.4, 0.72, 0.030, [0x7ef0c1, 0xb07fff, 0xffb3d1]);
+        band(20, 3.4, 8.8, -16.4, 0.12, 5.9, 0.55, -0.022, [0x8ff5cd, 0xc09aff, 0xffc2dd]);
       })();
 
       /* ---------- small crescent moon, upper side of the treetop (warm white / pink-gold) ---------- */
@@ -1333,9 +1427,9 @@
         g.globalCompositeOperation = 'source-over';
         var tex = new THREE.CanvasTexture(c);
         tex.colorSpace = THREE.SRGBColorSpace;
-        moonGlowMat = new THREE.SpriteMaterial({ map: softCircleTexture('rgba(255,214,150,0.75)', 'rgba(255,214,150,0)'), transparent: true, opacity: 0.38, depthWrite: false, blending: THREE.AdditiveBlending, fog: false });
+        moonGlowMat = new THREE.SpriteMaterial({ map: softCircleTexture('rgba(255,205,105,0.85)', 'rgba(255,205,105,0)'), transparent: true, opacity: 0.5, depthWrite: false, blending: THREE.AdditiveBlending, fog: false });
         var glow = new THREE.Sprite(moonGlowMat);
-        glow.scale.set(3.4, 3.4, 1); glow.position.set(5.4, 9.6, -9.5);
+        glow.scale.set(4.6, 4.6, 1); glow.position.set(5.4, 9.6, -9.5);
         scene.add(glow);
         moonMat = new THREE.SpriteMaterial({ map: tex, transparent: true, opacity: 0.92, depthWrite: false, fog: false });
         var moon = new THREE.Sprite(moonMat);
@@ -1813,17 +1907,34 @@
       });
       heroGift.userData.lidBase = heroGift.userData.lidParts.map(function (p) { return p.position.clone(); });
 
-      /* ---------- orbit controls (drag / wheel / pinch) ---------- */
+      /* ---------- orbit controls (drag / wheel / pinch) ----------
+         Smooth manual rotation:
+         - pointermove only accumulates deltas (coalesced events merged,
+           no layout reads, no allocations on the single-pointer path);
+           the render loop consumes the accumulated delta exactly once
+           per frame, so the goal never jumps several times in one frame
+           or stalls between irregularly delivered events.
+         - rotY follows rotYGoal with a frame-rate independent
+           exponential damp (dampF): fast while dragging so it feels
+           glued to the finger, softer while settling.
+         - release keeps a smoothed drag velocity as inertia, decaying
+           exponentially until it hands over to the slow auto-rotate.
+         Sensitivity: 0.0055 rad/px — a full-width phone swipe (~390px)
+         turns ~2.1 rad, responsive without being twitchy. */
+      var ROT_SENS = 0.0055, HGT_SENS = 0.018;
       var rotY = 0.5, rotYGoal = 0.5, dragging = false, lastX = 0, lastY = 0, downX = 0, downY = 0, moved = 0;
       var pointers = new Map(); var pinchDist = 0;
+      var pendingDx = 0, pendingDy = 0;
+      var dragVelY = 0, inertiaVelY = 0, lastMoveT = 0;
       canvas.addEventListener('pointerdown', function (e) {
         pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
         dragging = true; moved = 0; downX = lastX = e.clientX; downY = lastY = e.clientY;
+        pendingDx = 0; pendingDy = 0; dragVelY = 0; inertiaVelY = 0; lastMoveT = 0;
         if (pointers.size === 2) {
           var p = Array.from(pointers.values());
           pinchDist = Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y);
         }
-        canvas.setPointerCapture(e.pointerId);
+        try { canvas.setPointerCapture(e.pointerId); } catch (err) {}
       });
       canvas.addEventListener('pointermove', function (e) {
         if (!dragging || !pointers.has(e.pointerId)) return;
@@ -1832,19 +1943,58 @@
           var p = Array.from(pointers.values());
           var d = Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y);
           if (pinchDist > 0) camRadiusGoal = THREE.MathUtils.clamp(camRadiusGoal * (pinchDist / d), 7, 18);
-          pinchDist = d; return;
+          pinchDist = d;
+          lastX = e.clientX; lastY = e.clientY;
+          pendingDx = 0; pendingDy = 0; dragVelY = 0;
+          return;
         }
-        var dx = e.clientX - lastX, dy = e.clientY - lastY;
-        lastX = e.clientX; lastY = e.clientY;
-        moved += Math.abs(dx) + Math.abs(dy);
-        rotYGoal += dx * 0.006;
-        camHeightGoal = THREE.MathUtils.clamp(camHeightGoal + dy * 0.02, 1.2, 7.5);
+        /* merge every coalesced sub-event the browser batched into
+           this delivery — high-refresh and fast swipes otherwise lose
+           or bunch up motion */
+        var evs = null;
+        if (e.getCoalescedEvents) { try { evs = e.getCoalescedEvents(); } catch (err) { evs = null; } }
+        if (!evs || !evs.length) evs = [e];
+        var totalDx = 0;
+        for (var ci = 0; ci < evs.length; ci++) {
+          totalDx += evs[ci].clientX - lastX;
+          pendingDx += evs[ci].clientX - lastX;
+          pendingDy += evs[ci].clientY - lastY;
+          moved += Math.abs(evs[ci].clientX - lastX) + Math.abs(evs[ci].clientY - lastY);
+          lastX = evs[ci].clientX; lastY = evs[ci].clientY;
+        }
+        /* smoothed angular velocity (rad/s) for release inertia */
+        var now = performance.now();
+        if (lastMoveT) {
+          var dtMove = (now - lastMoveT) / 1000;
+          if (dtMove >= 0.004 && dtMove <= 0.25 && totalDx !== 0) {
+            var instVel = (totalDx * ROT_SENS) / dtMove;
+            if (instVel > 4) instVel = 4; else if (instVel < -4) instVel = -4;
+            dragVelY = dragVelY * 0.6 + instVel * 0.4;
+          }
+        }
+        lastMoveT = now;
       });
       function endPointer(e) {
         pointers.delete(e.pointerId);
+        if (pointers.size === 1) {
+          /* pinch -> single finger: reseed so the remaining finger
+             does not jump from a stale anchor */
+          var rest = pointers.values().next().value;
+          if (rest) { lastX = rest.x; lastY = rest.y; }
+          pendingDx = 0; pendingDy = 0; dragVelY = 0; pinchDist = 0;
+          return;
+        }
         if (pointers.size === 0) {
           dragging = false;
-          if (moved < 6) tapPick(e.clientX, e.clientY);
+          if (moved < 6) { inertiaVelY = 0; tapPick(e.clientX, e.clientY); }
+          else {
+            /* a finger held still before lifting throws nothing */
+            var heldMs = performance.now() - lastMoveT;
+            inertiaVelY = (lastMoveT && heldMs < 90) ? dragVelY : 0;
+            if (inertiaVelY > 2.6) inertiaVelY = 2.6; else if (inertiaVelY < -2.6) inertiaVelY = -2.6;
+            if (Math.abs(inertiaVelY) < 0.04) inertiaVelY = 0;
+          }
+          dragVelY = 0;
         }
       }
       canvas.addEventListener('pointerup', endPointer);
@@ -2020,10 +2170,31 @@
           snowMat.uniforms.uTime.value = time;
           snowMat.uniforms.uFall.value = reduced ? 0.4 : 1;
 
-          if (!dragging) rotYGoal += dt * (reduced ? 0.03 : 0.10) * (mode === 'scatter' && !intro.active ? 1.8 : 1);
-          rotY += (rotYGoal - rotY) * dampF(6.3, dt);
+          /* consume the frame's accumulated drag delta once, here,
+             instead of mutating the goal inside pointermove */
+          if (pendingDx !== 0 || pendingDy !== 0) {
+            rotYGoal += pendingDx * ROT_SENS;
+            camHeightGoal = THREE.MathUtils.clamp(camHeightGoal + pendingDy * HGT_SENS, 1.2, 7.5);
+            pendingDx = 0; pendingDy = 0;
+          }
+          if (!dragging) {
+            if (inertiaVelY !== 0) {
+              /* glide: velocity decays exponentially (~2.4/s), so a
+                 flick eases out over roughly a second with no step */
+              rotYGoal += inertiaVelY * dt;
+              inertiaVelY *= Math.exp(-2.4 * dt);
+              if (Math.abs(inertiaVelY) < 0.02) inertiaVelY = 0;
+            } else {
+              rotYGoal += dt * (reduced ? 0.03 : 0.10) * (mode === 'scatter' && !intro.active ? 1.8 : 1);
+            }
+          }
+          /* follow rate: tight while dragging (low lag, still smooths
+             event jitter), gentle while gliding / auto-rotating */
+          var followL = dragging ? 17 : (inertiaVelY !== 0 ? 11 : 7.5);
+          rotY += (rotYGoal - rotY) * dampF(followL, dt);
+          if (!dragging && inertiaVelY === 0 && Math.abs(rotYGoal - rotY) < 0.0004) rotY = rotYGoal;
           camRadius += (camRadiusGoal - camRadius) * dampF(4.2, dt);
-          camHeight += (camHeightGoal - camHeight) * dampF(4.2, dt);
+          camHeight += (camHeightGoal - camHeight) * dampF(dragging ? 11 : 4.2, dt);
           world.rotation.y = rotY;
           camera.position.set(0, camHeight, camRadius);
           camera.lookAt(0, viewY, 0);
@@ -2050,7 +2221,8 @@
           /* aurora flow + moon gentle glow: uTime is elapsed time, so
              the curtains advance identically at any frame rate */
           for (var aui = 0; aui < auroraMats.length; aui++) auroraMats[aui].uniforms.uTime.value = time;
-          if (moonGlowMat) moonGlowMat.opacity = 0.32 + 0.09 * Math.sin(time * 1.1);
+          starryMat.uniforms.uTime.value = time;
+          if (moonGlowMat) moonGlowMat.opacity = 0.46 + 0.10 * Math.sin(time * 1.1);
           if (moonMat) moonMat.opacity = 0.88 + 0.07 * Math.sin(time * 1.1 + 0.6);
 
           /* meteors: rare, thin streaks slanting down, fade in/out */
