@@ -6,6 +6,7 @@
     <meta name="color-scheme" content="dark" />
     <link rel="icon" href="data:," />
     <title>3D手势圣诞树</title>
+    <script>if (/MicroMessenger/i.test(navigator.userAgent || '')) { document.documentElement.classList.add('is-wechat'); }</script>
     <style>
       /* blessing fonts self-hosted so the script / handwritten style always renders */
       @font-face {
@@ -222,6 +223,15 @@
         background: #3a1210; border: 1px solid #a33; color: #ffd9d4; font-size: 14px; line-height: 1.6;
       }
 
+      /* ---------- WeChat built-in browser: no camera / gesture UI ----------
+         WeChat blocks getUserMedia for external pages, so the gesture button,
+         its error popup and the camera status are hidden; the remaining
+         buttons reflow in the grid / flex layout on their own. */
+      html.is-wechat #btnCam { display: none !important; }
+      html.is-wechat #err { display: none !important; }
+      html.is-wechat #camWrap { display: none !important; }
+      html.is-wechat #hud .row:first-child { display: none !important; }
+
       @media (max-width: 900px) {
         #guide { display: none; }
         #wish { top: 236px; bottom: auto; right: 50%; transform: translateX(50%) translateY(10px); width: min(92vw, 420px); max-width: 92vw; text-align: center; }
@@ -386,8 +396,9 @@
     <script>
     (function () {
       'use strict';
+      var isWeChat = /MicroMessenger/i.test(navigator.userAgent || '') || document.documentElement.classList.contains('is-wechat');
       var errBox = document.getElementById('err');
-      function showErr(msg) { errBox.style.display = 'block'; errBox.textContent = msg; }
+      function showErr(msg) { if (isWeChat) return; errBox.style.display = 'block'; errBox.textContent = msg; }
       window.addEventListener('error', function (e) { if (e.message) showErr('页面出错：' + e.message); });
       if (typeof THREE === 'undefined') { showErr('3D 引擎加载失败，请刷新页面重试。'); return; }
 
@@ -2035,7 +2046,9 @@
         setTimeout(sendLoop, 90);
       }
 
+      if (isWeChat && btnCam) { btnCam.style.display = 'none'; }
       btnCam.addEventListener('click', function () {
+        if (isWeChat) return;
         if (camOn) { stopCam(); return; }
         startCam();
       });
@@ -2050,6 +2063,7 @@
         btnCam.lastChild.textContent = ' 开启手势控制';
       }
       function startCam() {
+        if (isWeChat) return;
         btnCam.disabled = true;
         camState.textContent = '正在加载手势识别…';
         loadScript('https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/hands.js')
@@ -2075,6 +2089,7 @@
             sendLoop();
           })
           .catch(function (err) {
+            if (isWeChat) return;
             btnCam.disabled = false;
             camState.textContent = '摄像头开启失败，可用按钮操作';
             showErr('手势控制没能启动：' + (err && err.name === 'NotAllowedError' ? '摄像头权限被拒绝。' : '网络或设备不可用。') + '下面的按钮可以完成全部操作。');
