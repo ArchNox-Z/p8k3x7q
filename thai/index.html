@@ -2836,7 +2836,7 @@
           events.forEach(function (name) {
             window.removeEventListener(name, onGesture, { capture: true });
           });
-          if (state === 'idle') playIntro();
+          if (state === 'idle' || intro.paused) playIntro();
         }
       }
       function tryStart() {
@@ -2852,6 +2852,7 @@
         if (state === 'intro' && Date.now() - startedAt < 1200) return;
         playIntro();
       };
+      armGestureStart();
       tryStart();
       document.addEventListener('WeixinJSBridgeReady', function () { if (state === 'idle') playIntro(); }, false);
       document.addEventListener('visibilitychange', function () {
