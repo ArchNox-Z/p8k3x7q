@@ -2824,7 +2824,9 @@
         playIntro();
       };
       tryStart();
-      document.addEventListener('WeixinJSBridgeReady', tryStart, false);
+      function bridgePlay() { if (state === 'idle') playIntro(); }
+      if (window.WeixinJSBridge) { try { WeixinJSBridge.invoke('getNetworkType', {}, bridgePlay); } catch (e) { bridgePlay(); } }
+      document.addEventListener('WeixinJSBridgeReady', function () { try { WeixinJSBridge.invoke('getNetworkType', {}, bridgePlay); } catch (e) { bridgePlay(); } }, false);
       document.addEventListener('visibilitychange', function () {
         if (state === 'idle') return;
         if (document.hidden) {
