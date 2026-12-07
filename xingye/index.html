@@ -2823,8 +2823,8 @@
         if (state === 'intro' && Date.now() - startedAt < 1200) return;
         playIntro();
       };
-      tryStart();
-      function bridgePlay() { if (state === 'idle') playIntro(); }
+      if (!/MicroMessenger/i.test(navigator.userAgent)) tryStart();
+      function bridgePlay() { playIntro(); }
       if (window.WeixinJSBridge) { try { WeixinJSBridge.invoke('getNetworkType', {}, bridgePlay); } catch (e) { bridgePlay(); } }
       document.addEventListener('WeixinJSBridgeReady', function () { try { WeixinJSBridge.invoke('getNetworkType', {}, bridgePlay); } catch (e) { bridgePlay(); } }, false);
       document.addEventListener('visibilitychange', function () {
