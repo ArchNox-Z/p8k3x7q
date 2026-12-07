@@ -2724,8 +2724,8 @@
       };
       if (!/MicroMessenger/i.test(navigator.userAgent)) tryStart();
       function bridgePlay() { playIntro(); }
-      if (window.WeixinJSBridge) { try { WeixinJSBridge.invoke('getNetworkType', {}, bridgePlay); } catch (e) { bridgePlay(); } }
-      document.addEventListener('WeixinJSBridgeReady', function () { try { WeixinJSBridge.invoke('getNetworkType', {}, bridgePlay); } catch (e) { bridgePlay(); } }, false);
+      if (window.WeixinJSBridge) bridgePlay();
+      document.addEventListener('WeixinJSBridgeReady', bridgePlay, false);
       document.addEventListener('visibilitychange', function () {
         if (state === 'idle') return;
         if (document.hidden) {
