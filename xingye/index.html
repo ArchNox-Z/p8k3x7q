@@ -2717,17 +2717,6 @@
       var intro = document.getElementById('bgmIntro');
       var loop = document.getElementById('bgmLoop');
       if (!intro || !loop) return;
-      [intro, loop].forEach(function (el) {
-        try {
-          var src = el.getAttribute('src') || '';
-          if (src.indexOf('data:') === 0) {
-            var b64 = src.split(',')[1];
-            var bin = atob(b64); var bytes = new Uint8Array(bin.length);
-            for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-            el.src = URL.createObjectURL(new Blob([bytes], { type: 'audio/mpeg' }));
-          }
-        } catch (e) {}
-      });
       var TARGET_VOL = 0.4;
       var XFADE = 0.9; /* seconds of overlap between intro and loop */
       var state = 'idle'; /* idle -> intro -> loop */
