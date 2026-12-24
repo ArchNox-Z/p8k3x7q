@@ -138,6 +138,12 @@
       #wish.show .wl:nth-child(5) { transition-delay: 1.95s; }
       #wish.show .wl:nth-child(6) { transition-delay: 2.75s; }
       #wish.show .wl:nth-child(7) { transition-delay: 3.55s; }
+      @media (orientation: landscape) and (min-width: 701px) {
+        #wish { right: 10px; width: min(27vw, 272px); max-width: 27vw; }
+        #wish .script { font-size: min(3.6vw, 44px); }
+        #wish .to { font-size: 11px; letter-spacing: .28em; }
+        #wish .wl { font-size: min(1.55vw, 18px); }
+      }
 
       /* ---------- controls ---------- */
       #controls {
