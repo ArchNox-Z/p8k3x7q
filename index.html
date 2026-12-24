@@ -542,7 +542,7 @@
       var camera = new THREE.PerspectiveCamera(55, 1, 0.1, 100);
       var camRadius = 12.6, camRadiusGoal = 12.6;
       var camHeight = 3.8, camHeightGoal = 3.8;
-      var viewY = 3.2, cardOrbitScale = 1, worldShiftX = 0;
+      var viewY = 3.2, cardOrbitScale = 1;
 
       scene.add(new THREE.AmbientLight(0xffc7dd, 0.68));
       var topLight = new THREE.PointLight(0xff9ecb, 72, 30, 1.8);
@@ -2217,8 +2217,8 @@
           if (portrait) { camRadiusGoal = 15.2; camHeightGoal = 5.0; }
           else { camRadiusGoal = 12.6; camHeightGoal = 3.8; }
         }
-        if (portrait) { viewY = 5.3; cardOrbitScale = 0.72; worldShiftX = 0; }
-        else { viewY = 3.2; cardOrbitScale = 0.88; worldShiftX = -2.6; }
+        if (portrait) { viewY = 5.3; cardOrbitScale = 0.72; }
+        else { viewY = 3.2; cardOrbitScale = 1; }
         camera.updateProjectionMatrix();
       }
       window.addEventListener('resize', resize);
@@ -2383,8 +2383,6 @@
           camRadius += (camRadiusGoal - camRadius) * dampF(4.2, dt);
           camHeight += (camHeightGoal - camHeight) * dampF(dragging ? 11 : 4.2, dt);
           world.rotation.y = rotY;
-          var shiftGoal = (wishEl.classList.contains('show') && mode !== 'photo') ? worldShiftX : 0;
-          world.position.x += (shiftGoal - world.position.x) * dampF(3.2, dt);
           camera.position.set(0, camHeight, camRadius);
           camera.lookAt(0, viewY, 0);
 
